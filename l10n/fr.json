@@ -34,6 +34,7 @@
     "Open folder": "Ouvrir le dossier",
     "_… and %n other item._::_… and %n other items._": ["… et %n autre élément.", "… et %n autres éléments."],
     "%1$s by %2$s": "%1$s par %2$s",
+    "an unidentified person": "une personne non identifiée",
     "You receive this e-mail because you watch the folder \"%s\". You can change this in your personal settings.": "Vous recevez cet e-mail parce que vous surveillez le dossier « %s ». Vous pouvez le modifier dans vos paramètres personnels.",
     "All files": "Tous les fichiers",
     "Watch this folder": "Surveiller ce dossier",

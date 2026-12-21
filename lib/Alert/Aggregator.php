@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\FolderWatch\Alert;
 
 use OCA\FolderWatch\Db\QueueItem;
+use OCA\FolderWatch\Db\WatchOptions;
 use OCA\FolderWatch\Service\EventBuffer;
 
 /**
@@ -41,6 +42,18 @@ class Aggregator {
 			if ($merged !== $entry->event) {
 				// the outcome changed: it is now the work of whoever changed it
 				$entry->event = $merged;
+				$entry->actorUid = $item->getActorUid();
+				$entry->editors = [];
+				$entry->time = $item->getCreatedAt();
+			} elseif ($item->getEvent() === WatchOptions::EVENT_MODIFIED) {
+				if (!in_array($item->getActorUid(), [$entry->actorUid, ...$entry->editors], true)) {
+					$entry->editors[] = $item->getActorUid();
+				}
+				if ($entry->event === WatchOptions::EVENT_MODIFIED) {
+					$entry->time = $item->getCreatedAt();
+				}
+			} elseif ($item->getEvent() === $entry->event) {
+				// removed or moved in again, the way back was not watched: the last time counts
 				$entry->actorUid = $item->getActorUid();
 				$entry->time = $item->getCreatedAt();
 			}

@@ -45,7 +45,41 @@ class AggregatorTest extends TestCase {
 		$this->assertCount(1, $entries);
 		$this->assertSame(WatchOptions::EVENT_CREATED, $entries[0]->event);
 		$this->assertSame('bob', $entries[0]->actorUid);
+		$this->assertSame(['carol'], $entries[0]->editors);
 		$this->assertSame(100, $entries[0]->time);
+	}
+
+	public function testEveryoneWhoModifiedAFileIsKept(): void {
+		$entries = (new Aggregator())->aggregate([
+			$this->item(1, 10, WatchOptions::EVENT_MODIFIED, 'bob', 'a.txt', 100),
+			$this->item(2, 10, WatchOptions::EVENT_MODIFIED, 'carol', 'a.txt', 200),
+			$this->item(3, 10, WatchOptions::EVENT_MODIFIED, null, 'a.txt', 300),
+			$this->item(4, 10, WatchOptions::EVENT_MODIFIED, 'carol', 'a.txt', 400),
+			$this->item(5, 10, WatchOptions::EVENT_MODIFIED, 'bob', 'a.txt', 500),
+		]);
+		$this->assertSame('bob', $entries[0]->actorUid);
+		$this->assertSame(['carol', null], $entries[0]->editors);
+		$this->assertSame(500, $entries[0]->time, 'the time of the latest change');
+	}
+
+	public function testARemovalIsOnlyTheWorkOfWhoRemovedTheFile(): void {
+		$entries = (new Aggregator())->aggregate([
+			$this->item(1, 10, WatchOptions::EVENT_MODIFIED, 'bob', 'a.txt', 100),
+			$this->item(2, 10, WatchOptions::EVENT_MODIFIED, 'carol', 'a.txt', 200),
+			$this->item(3, 10, WatchOptions::EVENT_DELETED, 'dave', 'a.txt', 300),
+		]);
+		$this->assertSame('dave', $entries[0]->actorUid);
+		$this->assertSame([], $entries[0]->editors);
+	}
+
+	public function testAFileRemovedTwiceWasRemovedByTheLastPerson(): void {
+		$entries = (new Aggregator())->aggregate([
+			$this->item(1, 10, WatchOptions::EVENT_DELETED, 'bob', 'a.txt', 100),
+			$this->item(2, 10, WatchOptions::EVENT_DELETED, 'carol', 'a.txt', 200),
+		]);
+		$this->assertSame('carol', $entries[0]->actorUid);
+		$this->assertSame([], $entries[0]->editors);
+		$this->assertSame(200, $entries[0]->time);
 	}
 
 	public function testCreatedThenDeletedDisappears(): void {

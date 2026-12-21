@@ -74,6 +74,27 @@ class SendingTest extends IntegrationTestCase {
 		$this->assertStringContainsString('Bob Durand', $mails[0]['Text']);
 	}
 
+	public function testEveryoneWhoModifiedAFileIsNamed(): void {
+		[$alice, $bob] = $this->aliceWatchingBobsWork(['events' => ['modified']]);
+		$carol = $this->createUser('carol', 'Carol Petit');
+		$this->share($alice, 'Docs', $carol);
+		$this->actAs($alice)->get('Docs')->newFile('a.txt', 'x');
+		$this->flush();
+		$this->actAs($bob)->get('Docs/a.txt')->putContent('y');
+		$this->flush();
+		$this->actAs($carol)->get('Docs/a.txt')->putContent('z');
+		$this->flush();
+		$this->sender()->process(true);
+
+		$this->assertSame(['Bob Durand', 'Carol Petit'], array_column($this->notificationsOf($alice)[0]['actors'], 'name'));
+		$mails = $this->mailsTo($this->emailOf($alice));
+		if ($mails === null) {
+			$this->markTestSkipped('Mailpit is not reachable.');
+		}
+		$this->assertSame('a.txt was modified in Docs', $mails[0]['Subject']);
+		$this->assertStringContainsString('Modified by Bob Durand, Carol Petit', $mails[0]['Text']);
+	}
+
 	public function testTheMailNeverCarriesFileContents(): void {
 		[$alice, $bob] = $this->aliceWatchingBobsWork();
 		$this->actAs($bob)->get('Docs')->newFile('secret.txt', 'TOP-SECRET-CONTENT-4711');

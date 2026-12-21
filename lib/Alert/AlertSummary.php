@@ -52,10 +52,14 @@ final class AlertSummary {
 		$unknown = false;
 		foreach ($entries as $entry) {
 			$counts[$names[$entry->event] ?? 'modified']++;
-			if ($entry->actorUid === null) {
-				$unknown = true;
-			} elseif (!isset($actors[$entry->actorUid])) {
-				$actors[$entry->actorUid] = ['id' => $entry->actorUid, 'name' => $displayName($entry->actorUid)];
+			// whoever edited a new file afterwards did not add it
+			$uids = $entry->event === WatchOptions::EVENT_MODIFIED ? [$entry->actorUid, ...$entry->editors] : [$entry->actorUid];
+			foreach ($uids as $uid) {
+				if ($uid === null) {
+					$unknown = true;
+				} elseif (!isset($actors[$uid])) {
+					$actors[$uid] = ['id' => $uid, 'name' => $displayName($uid)];
+				}
 			}
 		}
 
