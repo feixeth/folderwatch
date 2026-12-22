@@ -9,6 +9,23 @@ All notable changes to Folder Watch are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 1.0.5 - 2026-12-22
+
+Security release: update if you use 1.0.4 or older. Both issues were reported by Jean-Michel Hautbois.
+
+### Security
+
+- The path of the watched folder was not escaped in the footer of the alert mail: whoever could rename the folder
+  could place a link of their choice in a mail sent by the server. The sentence is now in the body of the mail,
+  where it is escaped.
+- A watcher was told the name of a file or folder deleted, or moved out, even when they were not allowed to see it
+  (advanced permissions of team folders). A removal is now only told to whoever could open the item.
+
+### Changed
+
+- When several people modified a file before the alert left, the mail names all of them, with the time of the
+  latest change (contributed by Jean-Michel Hautbois).
+
 ## 1.0.4 - 2026-11-03
 
 ### Fixed
