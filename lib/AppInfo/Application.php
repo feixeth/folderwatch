@@ -27,6 +27,8 @@ use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Files\Events\Node\BeforeNodeDeletedEvent;
+use OCP\Files\Events\Node\BeforeNodeRenamedEvent;
 use OCP\Files\Events\Node\NodeCreatedEvent;
 use OCP\Files\Events\Node\NodeDeletedEvent;
 use OCP\Files\Events\Node\NodeRenamedEvent;
@@ -72,6 +74,8 @@ class Application extends App implements IBootstrap {
 		$context->registerEventListener(UserDeletedEvent::class, UserDeletedListener::class);
 		$context->registerEventListener(NodeCreatedEvent::class, NodeEventsListener::class);
 		$context->registerEventListener(NodeWrittenEvent::class, NodeEventsListener::class);
+		$context->registerEventListener(BeforeNodeRenamedEvent::class, NodeEventsListener::class);
+		$context->registerEventListener(BeforeNodeDeletedEvent::class, NodeEventsListener::class);
 		$context->registerEventListener(NodeRenamedEvent::class, NodeEventsListener::class);
 		$context->registerEventListener(NodeDeletedEvent::class, NodeEventsListener::class);
 	}

@@ -204,7 +204,10 @@ renommage ; un `file_id` non. Un watch est donc `(utilisateur, file_id)`.
    actions ») ? le surveillant **voit-il encore** le dossier surveillé et le dossier concerné
    (`getUserFolder($uid)->getFirstNodeById()`) ? — ce qui couvre les partages retirés et les droits changés, et
    les ACL des dossiers d'équipe ;
-5. les lignes sont **mises en mémoire puis écrites en un seul lot après la réponse** (INSERT multi-lignes), si bien
+5. une suppression désigne un fichier qui ne peut plus être vérifié une fois parti. Sur `BeforeNodeDeletedEvent` et
+   `BeforeNodeRenamedEvent`, le listener note quels observateurs peuvent ouvrir l'élément, et eux seuls apprennent sa
+   suppression ou sa sortie du dossier ;
+6. les lignes sont **mises en mémoire puis écrites en un seul lot après la réponse** (INSERT multi-lignes), si bien
    qu'un dépôt de 500 fichiers ne ralentit pas la requête WebDAV (mesuré : aucune différence avec l'app désactivée).
    Les résultats coûteux (chaîne d'ancêtres, candidats, droits) sont mémorisés par dossier pour la requête.
 

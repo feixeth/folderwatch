@@ -71,6 +71,7 @@ restore_hosts() {
 
 cleanup() {
 	restore_hosts
+	[ -n "${TEAM_ID:-}" ] && { occ groupfolders:delete "$TEAM_ID" -f >/dev/null 2>&1; occ group:delete "$TEAM_GROUP" >/dev/null 2>&1; TEAM_ID=; }
 	[ -n "${KEEP:-}" ] && { echo "kept: $ALICE / $BOB (password $PASSWORD)"; return; }
 	for uid in "$ALICE" "$BOB"; do occ user:delete "$uid" >/dev/null 2>&1; done
 	rm -rf "$TMP"
@@ -224,6 +225,45 @@ occ config:system:set overwrite.cli.url --value="http://localhost:$PORT" >/dev/n
 mail=$(mail_after_upload alias-a.test via-local.txt)
 expect_link "a local overwrite.cli.url, first trusted domain: the request's host" "$mail" alias-a.test via-local.txt
 restore_hosts
+
+echo "- a removal is only told to whoever could open the item (advanced permissions of a team folder)"
+if occ app:list 2>/dev/null | grep -q '  - groupfolders:'; then
+	TEAM="FW-Team-$RUN"
+	TEAM_GROUP="fwe${RUN}g"
+	occ group:add "$TEAM_GROUP" >/dev/null
+	occ group:adduser "$TEAM_GROUP" "$ALICE" >/dev/null
+	occ group:adduser "$TEAM_GROUP" "$BOB" >/dev/null
+	TEAM_ID=$(occ groupfolders:create "$TEAM" | tr -d '\r\n')
+	occ groupfolders:group "$TEAM_ID" "$TEAM_GROUP" write share delete >/dev/null
+	occ groupfolders:permissions "$TEAM_ID" --enable >/dev/null
+	team_req() { curl_ok -u "$BOB:$PASSWORD" "$@"; }
+	for name in hidden-deleted.txt hidden-moved.txt seen-deleted.txt; do
+		team_req -X PUT --data x "$DAV/$BOB/$TEAM/$name" >/dev/null
+	done
+	team_req -X MKCOL "$DAV/$BOB/$TEAM/hidden-dir" >/dev/null
+	team_req -X MKCOL "$DAV/$BOB/outside-$RUN" >/dev/null
+	for name in hidden-deleted.txt hidden-moved.txt hidden-dir; do
+		occ groupfolders:permissions "$TEAM_ID" "$name" --user "$ALICE" -- -read >/dev/null
+	done
+	sleep 2
+	occ folderwatch:flush >/dev/null
+	occ folderwatch:add "$ALICE" "/$TEAM" --events=created,modified,deleted,moved_in >/dev/null
+	curl -s -X DELETE "$MAILPIT_URL/api/v1/messages" >/dev/null
+	expect_eq "bob deletes a file alice cannot see" 204 "$(team_req -X DELETE "$DAV/$BOB/$TEAM/hidden-deleted.txt")"
+	expect_eq "and a sub-folder she cannot see" 204 "$(team_req -X DELETE "$DAV/$BOB/$TEAM/hidden-dir")"
+	expect_eq "moves a hidden file out of the team folder" 201 "$(team_req -X MOVE -H "Destination: $DAV/$BOB/outside-$RUN/hidden-moved.txt" "$DAV/$BOB/$TEAM/hidden-moved.txt")"
+	expect_eq "and deletes a file she can see" 204 "$(team_req -X DELETE "$DAV/$BOB/$TEAM/seen-deleted.txt")"
+	sleep 2
+	occ folderwatch:flush >/dev/null
+	team_id_mail=$(mails_to "$ALICE" | json "print(next((m['ID'] for m in d['messages'] if '$TEAM' in m['Subject']), ''))")
+	team_mail=$(curl -s "$MAILPIT_URL/api/v1/message/$team_id_mail" | json 'print(d["Subject"]); print(d["Text"]); print(d["HTML"])')
+	expect_contains "alice hears about the file she could see" "$team_mail" "seen-deleted.txt"
+	for name in hidden-deleted.txt hidden-dir hidden-moved.txt; do
+		expect_not_contains "and nothing about $name" "$team_mail" "$name"
+	done
+else
+	echo "  skipped: the Team folders app is not enabled"
+fi
 
 echo "- removing a watch"
 watch_id=$(occ folderwatch:list --user="$BOB" --output=json | json 'print(d[0]["id"])')

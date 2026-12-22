@@ -11,6 +11,7 @@ namespace OCA\FolderWatch\Tests\Unit;
 
 use OCA\FolderWatch\Db\WatchOptions;
 use OCA\FolderWatch\Listener\NodeEventsListener;
+use OCA\FolderWatch\Service\AccessChecker;
 use OCA\FolderWatch\Service\AncestorResolver;
 use OCA\FolderWatch\Service\AppSettings;
 use OCA\FolderWatch\Service\EventBuffer;
@@ -19,6 +20,8 @@ use OCA\FolderWatch\Service\NodeLocation;
 use OCA\FolderWatch\Service\PathFilter;
 use OCA\FolderWatch\Service\WatchMatcher;
 use OCP\EventDispatcher\Event;
+use OCP\Files\Events\Node\BeforeNodeDeletedEvent;
+use OCP\Files\Events\Node\BeforeNodeRenamedEvent;
 use OCP\Files\Events\Node\NodeCreatedEvent;
 use OCP\Files\Events\Node\NodeDeletedEvent;
 use OCP\Files\Events\Node\NodeRenamedEvent;
@@ -43,6 +46,11 @@ class NodeEventsListenerTest extends TestCase {
 	private IUserSession&MockObject $session;
 	/** @var array<int, bool> */
 	private array $created = [];
+	/** @var array<string, list<string>> */
+	private array $readers = [];
+	/** @var array<string, bool> who cannot open which node: "uid:id" */
+	private array $hidden = [];
+	private AccessChecker&MockObject $accessChecker;
 
 	protected function setUp(): void {
 		$this->resolver = $this->createMock(AncestorResolver::class);
@@ -54,6 +62,12 @@ class NodeEventsListenerTest extends TestCase {
 			$this->created[$id] = true;
 		});
 		$this->buffer->method('wasCreated')->willReturnCallback(fn (int $id): bool => isset($this->created[$id]));
+		$this->buffer->method('rememberReaders')->willReturnCallback(function (string $path, array $userIds): void {
+			$this->readers[$path] = $userIds;
+		});
+		$this->buffer->method('takeReaders')->willReturnCallback(fn (string $path): array => $this->readers[$path] ?? []);
+		$this->accessChecker = $this->createMock(AccessChecker::class);
+		$this->accessChecker->method('canAccess')->willReturnCallback(fn (string $uid, int $id): bool => !isset($this->hidden["$uid:$id"]));
 
 		$settings = $this->createMock(AppSettings::class);
 		$settings->method('getIgnoredPatterns')->willReturn(AppSettings::DEFAULT_PATTERNS);
@@ -70,6 +84,7 @@ class NodeEventsListenerTest extends TestCase {
 			$this->links,
 			$this->buffer,
 			$this->pathFilter,
+			$this->accessChecker,
 			$this->session,
 			$this->createMock(LoggerInterface::class),
 		);
@@ -81,6 +96,16 @@ class NodeEventsListenerTest extends TestCase {
 		$node->method('getName')->willReturn(basename($path));
 		$node->method('getId')->willReturn($id);
 		return $node;
+	}
+
+	private function delete(Node $node): void {
+		$this->listener->handle(new BeforeNodeDeletedEvent($node));
+		$this->listener->handle(new NodeDeletedEvent($node));
+	}
+
+	private function move(Node $source, Node $target): void {
+		$this->listener->handle(new BeforeNodeRenamedEvent($source, $target));
+		$this->listener->handle(new NodeRenamedEvent($source, $target));
 	}
 
 	private function location(int $parentId): NodeLocation {
@@ -120,7 +145,7 @@ class NodeEventsListenerTest extends TestCase {
 	public function testALinkThatCannotBeBuiltIsStoredAsNothing(): void {
 		$links = $this->createMock(LinkResolver::class);
 		$links->method('fileUrl')->willReturn(null);
-		$listener = new NodeEventsListener($this->resolver, $this->matcher, $links, $this->buffer, $this->pathFilter, $this->session, $this->createMock(LoggerInterface::class));
+		$listener = new NodeEventsListener($this->resolver, $this->matcher, $links, $this->buffer, $this->pathFilter, $this->accessChecker, $this->session, $this->createMock(LoggerInterface::class));
 		$this->resolver->method('locate')->willReturn($this->location(20));
 		$watch = WatchFactory::make(1, 'alice', 20);
 		$this->matcher->method('match')->willReturn([$watch]);
@@ -141,8 +166,48 @@ class NodeEventsListenerTest extends TestCase {
 	public function testDeleteRaisesDeleted(): void {
 		$file = $this->node(File::class, '/alice/files/Docs/a.txt');
 		$this->resolver->method('locate')->willReturn($this->location(20));
-		$this->matcher->expects($this->once())->method('match')
-			->with($this->anything(), WatchOptions::EVENT_DELETED, 'bob', null)->willReturn([]);
+		$watch = WatchFactory::make(1, 'alice', 20);
+		$this->matcher->method('match')->willReturn([$watch]);
+		$this->buffer->expects($this->once())->method('add')
+			->with($watch, 500, WatchOptions::EVENT_DELETED, 'bob', 'a.txt', null, 'https://nc.test/f/20');
+
+		$this->delete($file);
+	}
+
+	public function testARemovalIsNotToldToWhoeverCouldNotOpenTheNode(): void {
+		$file = $this->node(File::class, '/alice/files/Docs/secret.txt');
+		$this->resolver->method('locate')->willReturn($this->location(20));
+		$carol = WatchFactory::make(1, 'carol', 20);
+		$dave = WatchFactory::make(2, 'dave', 20);
+		$this->matcher->method('match')->willReturn([$carol, $dave]);
+		$this->hidden['carol:500'] = true;
+		$this->buffer->expects($this->once())->method('add')
+			->with($dave, 500, WatchOptions::EVENT_DELETED, 'bob', 'secret.txt', null, 'https://nc.test/f/20');
+
+		$this->delete($file);
+	}
+
+	public function testMovingOutWhatTheWatcherCouldNotOpenTellsThemNothing(): void {
+		$source = $this->node(File::class, '/alice/files/Docs/secret.txt', 230);
+		$target = $this->node(File::class, '/alice/files/Elsewhere/secret.txt', 230);
+		$from = $this->location(20);
+		$to = $this->location(40);
+		$this->resolver->method('locate')->willReturnMap([[$source, $from], [$target, $to]]);
+		$watch = WatchFactory::make(1, 'carol', 20);
+		$this->matcher->method('match')->willReturnCallback(
+			static fn (NodeLocation $at, int $event) => $at === $from && $event === WatchOptions::EVENT_DELETED ? [$watch] : [],
+		);
+		$this->hidden['carol:230'] = true;
+		$this->buffer->expects($this->never())->method('add');
+
+		$this->move($source, $target);
+	}
+
+	public function testARemovalNobodyWasSeenBeforeIsNotTold(): void {
+		$file = $this->node(File::class, '/alice/files/Docs/a.txt');
+		$this->resolver->method('locate')->willReturn($this->location(20));
+		$this->matcher->method('match')->willReturn([WatchFactory::make(1, 'alice', 20)]);
+		$this->buffer->expects($this->never())->method('add');
 
 		$this->listener->handle(new NodeDeletedEvent($file));
 	}
@@ -202,7 +267,7 @@ class NodeEventsListenerTest extends TestCase {
 		$this->buffer->expects($this->once())->method('add')
 			->with($watch, 230, WatchOptions::EVENT_DELETED, 'bob', 'a.txt', null, 'https://nc.test/f/20');
 
-		$this->listener->handle(new NodeRenamedEvent($source, $target));
+		$this->move($source, $target);
 	}
 
 	public function testMoveBetweenTwoWatchedPartsPassesTheOtherLocationToTheMatcher(): void {

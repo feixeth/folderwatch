@@ -195,7 +195,10 @@ On every `NodeCreatedEvent`, `NodeWrittenEvent`, `NodeRenamedEvent` or `NodeDele
 4. for each candidate: is the event subscribed? is the actor the watcher (option "ignore my own actions")? does the
    watcher **still see** the watched folder and the folder concerned (`getUserFolder($uid)->getFirstNodeById()`)? This
    covers removed shares, changed rights and the ACLs of team folders;
-5. the rows are **kept in memory and written in one batch after the response** (multi-row INSERT), so dropping 500
+5. a removal names a file that cannot be checked any more once it is gone. On `BeforeNodeDeletedEvent` and
+   `BeforeNodeRenamedEvent`, the listener notes which watchers can open the node, and only they are told it was
+   removed or moved out;
+6. the rows are **kept in memory and written in one batch after the response** (multi-row INSERT), so dropping 500
    files does not slow the WebDAV request down (measured: no difference with the app disabled). Costly results
    (ancestor chain, candidates, rights) are remembered per folder for the request.
 

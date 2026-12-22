@@ -27,6 +27,8 @@ class EventBuffer {
 	private array $items = [];
 	/** @var array<int, true> */
 	private array $createdIds = [];
+	/** @var array<string, list<string>> */
+	private array $readers = [];
 	private bool $shutdownRegistered = false;
 
 	public function __construct(
@@ -46,6 +48,24 @@ class EventBuffer {
 
 	public function wasCreated(int $fileId): bool {
 		return isset($this->createdIds[$fileId]);
+	}
+
+	/**
+	 * Keeps who could open a file or folder before it was deleted or moved away: afterwards nobody can tell.
+	 *
+	 * @param list<string> $userIds
+	 */
+	public function rememberReaders(string $path, array $userIds): void {
+		$this->readers[$path] = $userIds;
+	}
+
+	/**
+	 * @return list<string> empty when nothing was kept for this path
+	 */
+	public function takeReaders(string $path): array {
+		$userIds = $this->readers[$path] ?? [];
+		unset($this->readers[$path]);
+		return $userIds;
 	}
 
 	/**
@@ -107,6 +127,7 @@ class EventBuffer {
 	public function reset(): void {
 		$this->items = [];
 		$this->createdIds = [];
+		$this->readers = [];
 	}
 
 	/**
