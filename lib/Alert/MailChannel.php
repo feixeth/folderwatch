@@ -100,9 +100,14 @@ class MailChannel {
 
 	private function addEntry(\OCP\Mail\IEMailTemplate $template, SummaryPresenter $presenter, \OCP\IL10N $l, AlertEntry $entry, \DateTimeZone $timeZone): void {
 		$name = $entry->pathHint !== '' ? $entry->pathHint : (string)$entry->fileId;
-		$verb = $presenter->verb($entry->event);
-		$actor = $entry->actorUid === null ? null : ($this->userManager->getDisplayName($entry->actorUid) ?? $entry->actorUid);
-		$what = $actor === null ? $verb : $l->t('%1$s by %2$s', [$verb, $actor]);
+		if ($entry->event === WatchOptions::EVENT_MODIFIED) {
+			$what = $this->who($presenter, $l, $entry->event, [$entry->actorUid, ...$entry->editors]);
+		} else {
+			$what = $this->who($presenter, $l, $entry->event, [$entry->actorUid]);
+			if ($entry->editors !== []) {
+				$what .= ' · ' . $this->who($presenter, $l, WatchOptions::EVENT_MODIFIED, $entry->editors);
+			}
+		}
 		$when = $this->dateFormatter->formatDateTime($entry->time, 'long', 'short', $timeZone, $l);
 
 		$plain = $name;
@@ -115,5 +120,19 @@ class MailChannel {
 
 		$meta = $what . ' · ' . $when;
 		$template->addBodyListItem($html, htmlspecialchars($meta, ENT_QUOTES), '', $plain, $meta);
+	}
+
+	/**
+	 * @param non-empty-list<?string> $uids null for a guest or a background process
+	 */
+	private function who(SummaryPresenter $presenter, \OCP\IL10N $l, int $event, array $uids): string {
+		$verb = $presenter->verb($event);
+		if ($uids === [null]) {
+			return $verb;
+		}
+		$names = array_map(fn (?string $uid): string => $uid === null
+			? $l->t('an unidentified person')
+			: ($this->userManager->getDisplayName($uid) ?? $uid), $uids);
+		return $l->t('%1$s by %2$s', [$verb, implode(', ', $names)]);
 	}
 }

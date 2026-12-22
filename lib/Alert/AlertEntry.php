@@ -15,6 +15,7 @@ namespace OCA\FolderWatch\Alert;
 final class AlertEntry {
 	/**
 	 * @param int $event one of WatchOptions::EVENT_*
+	 * @param list<?string> $editors the other people who modified the file after $actorUid, null for a guest
 	 */
 	public function __construct(
 		public readonly int $fileId,
@@ -24,6 +25,7 @@ final class AlertEntry {
 		public int $time,
 		/** absolute link to the file as stored with the event, null for a removal or when none could be built */
 		public ?string $url = null,
+		public array $editors = [],
 	) {
 	}
 

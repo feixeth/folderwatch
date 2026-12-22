@@ -193,4 +193,15 @@ class SummaryPresenterTest extends TestCase {
 		$summary = AlertSummary::fromEntries([$entry], self::FOLDER, static fn (string $uid): string => $uid);
 		$this->assertNull($summary->file['url'], 'an entry without a link has none');
 	}
+
+	public function testOnlyTheEditorsOfAModifiedFileCountAsActors(): void {
+		$folder = ['id' => 1, 'name' => 'Docs', 'path' => '/Docs', 'url' => null];
+		$actors = static fn (int $event): array => array_column(AlertSummary::fromEntries(
+			[new AlertEntry(5, $event, 'bob', 'x.pdf', 1, null, ['carol'])],
+			$folder,
+			static fn (string $uid): string => ucfirst($uid),
+		)->actors, 'name');
+		$this->assertSame(['Bob', 'Carol'], $actors(WatchOptions::EVENT_MODIFIED));
+		$this->assertSame(['Bob'], $actors(WatchOptions::EVENT_CREATED), 'the subject still says who added it');
+	}
 }
