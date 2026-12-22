@@ -95,6 +95,25 @@ class SendingTest extends IntegrationTestCase {
 		$this->assertStringContainsString('Modified by Bob Durand, Carol Petit', $mails[0]['Text']);
 	}
 
+	public function testTheNameOfTheFolderIsNeverMarkupInTheMail(): void {
+		$alice = $this->createUser('alice', 'Alice Martin');
+		$bob = $this->createUser('bob', 'Bob Durand');
+		$name = 'R&D <a href="https:&#47;&#47;evil.test">Click';
+		$this->actAs($alice)->newFolder($name);
+		$this->share($alice, $name, $bob);
+		$this->watch($alice, '/' . $name);
+		$this->actAs($bob)->get($name)->newFile('a.txt', 'x');
+		$this->flush();
+		$this->sender()->process(true);
+
+		$mails = $this->mailsTo($this->emailOf($alice));
+		if ($mails === null) {
+			$this->markTestSkipped('Mailpit is not reachable.');
+		}
+		$this->assertStringNotContainsString('<a href="https:&#47;', $mails[0]['Html']);
+		$this->assertStringContainsString('you watch the folder "/' . $name . '"', $mails[0]['Text'], 'the plain text shows the name as it is');
+	}
+
 	public function testTheMailNeverCarriesFileContents(): void {
 		[$alice, $bob] = $this->aliceWatchingBobsWork();
 		$this->actAs($bob)->get('Docs')->newFile('secret.txt', 'TOP-SECRET-CONTENT-4711');

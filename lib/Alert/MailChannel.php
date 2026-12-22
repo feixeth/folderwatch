@@ -83,7 +83,9 @@ class MailChannel {
 		if ($summary->folder['url'] !== null) {
 			$template->addBodyButton($l->t('Open folder'), $summary->folder['url']);
 		}
-		$template->addFooter($l->t('You receive this e-mail because you watch the folder "%s". You can change this in your personal settings.', [$summary->folder['path']]), $lang);
+		// not in the footer: addFooter() takes HTML, and the path is chosen by whoever can rename the folder
+		$template->addBodyText($l->t('You receive this e-mail because you watch the folder "%s". You can change this in your personal settings.', [$summary->folder['path']]));
+		$template->addFooter('', $lang);
 
 		$message = $this->mailer->createMessage();
 		$message->setFrom([Util::getDefaultEmailAddress(Application::APP_ID) => $this->defaults->getName()]);
